@@ -190,3 +190,7 @@ hermes-router/
 ├── README.md                     # Chinese (default)
 └── README.en.md                  # English
 ```
+
+## License
+
+This project is licensed under the [GNU General Public License v3.0](LICENSE).
