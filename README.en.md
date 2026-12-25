@@ -28,6 +28,28 @@ Telegram bot ── router (router.py, WSS 26511)
 - **Connector auto-update**: the router pushes new connector versions to every host, which verify, self-replace, and restart; every host runs an identical copy
 - **Task-resume plugin**: the bundled plugin auto-resumes tasks interrupted by a host restart, with context
 
+## Prerequisites
+
+This project is the router and connector; it does not include Hermes itself. A complete deployment needs:
+
+1. **A Telegram bot**: message [@BotFather](https://t.me/BotFather), send `/newbot`, and follow the prompts to get a bot token. This bot is dedicated to the router; do not let any other program poll it
+2. **Your Telegram user ID** (for `owner_tg_id`): message [@userinfobot](https://t.me/userinfobot) to see your own ID
+3. **Hermes installed and able to chat on every host** (with a working model endpoint), configured with api_server enabled and local Telegram disabled. In Hermes' `config.yaml`:
+
+   ```yaml
+   platforms:
+     telegram:
+       enabled: false
+     api_server:
+       enabled: true
+       extra:
+         host: "127.0.0.1"
+         port: 8642
+   ```
+
+   Generate `API_SERVER_KEY` in Hermes' `.env` (mode 600, e.g. `openssl rand -hex 24`); the connector reads it via `HERMES_ENV`. Restart the Hermes gateway afterwards and verify: `http://127.0.0.1:8642/v1/models` returns 200 with the key and 401 without
+4. **The router host reachable from every farm**: connectors dial out to the router's WSS port (default `26511`), so open that port on the router machine (cloud security group/firewall, or port forwarding/tunnel at home); set `ROUTER_HOST` to a domain or IP every host can resolve
+
 ## Quick start
 
 ### 1. Deploy the router (Docker Compose, recommended)
@@ -53,9 +75,20 @@ cp connector/.env.example ~/hermes-router/connector/.env  # set ROUTER_HOST and 
 python3 ~/hermes-router/connector/connector.py
 ```
 
-On first start the connector generates its identity key and applies to join; approve it and pick a group in Telegram. For always-on operation use a systemd unit, see `connector/hermes-connector.service.example`; the full onboarding and keepalive guide is in [docs/onboarding.md](docs/onboarding.md) (Chinese).
+On first start the connector generates its identity key and applies to join; approve it and pick a group in Telegram. For always-on operation use a systemd unit: adjust the paths in `connector/hermes-connector.service.example` to your host, then install it:
 
-Prerequisite: each host's Hermes has api_server enabled (default `127.0.0.1:8642`) and `platforms.telegram.enabled=false` in router mode.
+```bash
+sudo cp hermes-connector.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now hermes-connector
+journalctl -u hermes-connector -f   # "connected as <id> group=<group>" means it joined
+```
+
+The full onboarding, keepalive watchdog, and acceptance checklist are in [docs/onboarding.md](docs/onboarding.md) (Chinese).
+
+### 3. First conversation
+
+Once the router and at least one connector are up, open your bot in Telegram and send `/start` or `/menu` to see the menu; `/list` should show the host you just approved as online. Select it and send a message to verify replies. New hosts repeat step 2; approval and group selection all happen in Telegram.
 
 ### Run the router locally
 
@@ -119,6 +152,14 @@ CI runs the smoke tests and builds and smoke-tests the Docker image on every pus
 2. Run the connector on each Hermes host as a systemd unit dialing out to the router; set `http_proxy`/`https_proxy` in the unit if outbound traffic needs a proxy
 3. Back up the router data volume (or `router/data/`): SQLite, central memory, certificate and key, and identity mapping all live there; replacing the certificate means updating every connector's fingerprint pin
 4. To upgrade the router, pull the new code and run `docker compose up -d --build`; connector upgrades are pushed by the router and hosts self-replace on reconnect
+
+## Troubleshooting
+
+- **The bot does not respond**: check `owner_tg_id` first (with a wrong ID the router silently ignores messages), then `TG_BOT_TOKEN`, and whether another program is polling the same bot (one token allows only one poller); then read the router log with `docker logs hermes-router`
+- **The connector cannot reach the router**: check `ROUTER_HOST`/`ROUTER_PORT` reachability (firewall, security group, port forwarding) and that `ROUTER_CERT_SHA256` matches the fingerprint in the router startup log (deleting and recreating the data volume changes the certificate, so update the pin); hosts whose outbound traffic needs a proxy set `http_proxy`/`https_proxy` in the unit
+- **No join request appears**: confirm the connector log shows it applied, the router is online, and you are the `owner_tg_id` user; previously approved hosts reconnect without a new request, recognized by their identity key
+- **Host online but not replying**: check the local Hermes gateway is running, api_server is enabled as in Prerequisites, `API_SERVER_KEY` matches what the connector reads, and the model endpoint works; `/ok` actively checks the host's real status
+- **Memory overwritten by the central version**: always back up the local `MEMORY.md`/`USER.md` before first joining, per [docs/onboarding.md](docs/onboarding.md); the router-side central memory is the source of truth for the group
 
 ## Security notes
 

@@ -15,10 +15,24 @@
 
 ## 1. Hermes 本体
 
-- Hermes 已安装并能正常对话，`platforms.telegram.enabled=false`
-  （路由模式下本机不碰 Telegram）。
-- api_server 开启、只听 `127.0.0.1:8642`，`API_SERVER_KEY` 放在
-  Hermes 的 `.env`（权限 600）。
+- Hermes 已安装并能正常对话（含可用的模型端点）。本项目不包含
+  Hermes 本体；没有 Hermes 的机器先按 Hermes 自己的文档装好。
+- `config.yaml` 中关闭本机 Telegram、开启 api_server 并只听回环：
+
+  ```yaml
+  platforms:
+    telegram:
+      enabled: false
+    api_server:
+      enabled: true
+      extra:
+        host: "127.0.0.1"
+        port: 8642
+  ```
+
+- `API_SERVER_KEY` 生成后放在 Hermes 的 `.env`（权限 600），
+  如 `openssl rand -hex 24`；连接器通过 `HERMES_ENV` 读取。
+  改完重启 Hermes gateway。
 - gateway 以 systemd unit 或等价方式常驻，崩溃自动重启。
 - 验收：gateway active，8642 只在回环监听，带 key 请求 `/v1/models`
   返回 200、不带返回 401。
@@ -48,9 +62,20 @@
    ```
 
 4. 用 systemd unit 常驻连接器，模板见
-   `connector/hermes-connector.service.example`，把路径改成本机实际路径。
+   `connector/hermes-connector.service.example`，把路径改成本机实际路径
+   后安装；`connector/report.sh` 一并放到连接器目录：
+
+   ```bash
+   sudo cp hermes-connector.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now hermes-connector
+   journalctl -u hermes-connector -f
+   ```
+
    出站需要走 HTTP CONNECT 代理时，在 unit 里设置
    `http_proxy`/`https_proxy` 环境变量，连接器已支持。
+   路由主机需能被本机访问到 WSS 端口（默认 26511），
+   连不上先查防火墙/安全组/端口映射与证书指纹是否一致。
 
 ## 3. 保活
 
