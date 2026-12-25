@@ -1,0 +1,4 @@
+# Router runtime dependencies (connector is standard-library only;
+# faster-whisper + numpy are optional, for voice transcription on farms).
+websockets>=12
+cryptography>=42

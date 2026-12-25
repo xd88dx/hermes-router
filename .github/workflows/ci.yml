@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install router dependencies
+        run: pip install -r requirements.txt
+      - name: Run smoke tests
+        run: python3 -m unittest discover -s tests -v
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t hermes-router:ci .
+      - name: Smoke test container
+        run: |
+          mkdir -p /tmp/router-ci
+          cat > /tmp/router-ci/config.json <<'JSON'
+          {"owner_tg_id": 123456789, "port": 26511, "admin_port": 26512, "farms": {}}
+          JSON
+          printf 'ADMIN_TOKEN=ci-test-token\n' > /tmp/router-ci/.env
+          docker run -d --name hermes-router-ci -p 26511:26511 \
+            -v /tmp/router-ci/config.json:/app/config.json:ro \
+            -v /tmp/router-ci/.env:/app/.env:ro \
+            hermes-router:ci
+          for i in $(seq 1 20); do
+            if docker exec hermes-router-ci python3 -c \
+              "import socket; socket.create_connection(('127.0.0.1', 26511), 2).close()"; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec hermes-router-ci python3 - <<'PY'
+          import json, urllib.request
+          req = urllib.request.Request(
+              "http://127.0.0.1:26512/status",
+              headers={"Authorization": "Bearer ci-test-token"})
+          with urllib.request.urlopen(req, timeout=5) as r:
+              status = json.load(r)
+          assert status["telegram"] is False, status
+          print("admin status ok:", status)
+          PY
+          docker logs hermes-router-ci

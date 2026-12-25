@@ -1,0 +1,17 @@
+services:
+  hermes-router:
+    build: .
+    image: hermes-router:latest
+    container_name: hermes-router
+    restart: unless-stopped
+    ports:
+      # WSS endpoint farm connectors dial out to.
+      - "26511:26511"
+      # The admin API binds container localhost only and is not published.
+    volumes:
+      - ./router/config.json:/app/config.json:ro
+      - ./router/.env:/app/.env:ro
+      - hermes-router-data:/app/data
+
+volumes:
+  hermes-router-data:
